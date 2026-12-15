@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpDown, Plus, Search, SearchX, Target, X } from 'lucide-react'
+import { ArrowUpDown, MoreHorizontal, Pencil, Plus, Search, SearchX, Target, Trash2, X } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,15 +14,25 @@ import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import type { StoreApi } from '@/hooks/useStore'
 import { periodLabel, toKey } from '@/lib/dates'
 import { matchesQuery, periodValue, sortGoals, type SortMode } from '@/lib/stats'
-import { CADENCE_LABEL, type Cadence, type Goal } from '@/lib/types'
+import { CADENCE_LABEL, type Cadence, type Goal, type GoalList } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { GoalDialog } from './GoalDialog'
 import { GoalRow } from './GoalRow'
 
@@ -30,6 +40,16 @@ const ORDER: Cadence[] = ['daily', 'weekly', 'monthly']
 const HEADING: Record<Cadence, string> = { daily: 'Today', weekly: 'This week', monthly: 'This month' }
 const SORT_LABEL: Record<SortMode, string> = { recent: 'Recently used', alpha: 'A to Z', newest: 'Newest first' }
 const SORT_KEY = 'goaly:sort'
+const LIST_KEY = 'goaly:list'
+const ALL = 'all'
+
+function loadList(): string {
+  try {
+    return localStorage.getItem(LIST_KEY) || ALL
+  } catch {
+    return ALL
+  }
+}
 
 function loadSort(): SortMode {
   try {
@@ -52,7 +72,24 @@ export function HomeView({ api, today }: Props) {
   const [showArchived, setShowArchived] = useState(false)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortMode>(loadSort)
+  const [listPick, setListPick] = useState(loadList)
+  // undefined: closed; '': new list; otherwise the id of the list being renamed.
+  const [naming, setNaming] = useState<string | undefined>()
+  const [deletingList, setDeletingList] = useState<string | undefined>()
   const searchRef = useRef<HTMLInputElement>(null)
+
+  const lists = api.store.lists
+  // Fall back to All if the remembered list was deleted.
+  const view = listPick !== ALL && lists.some((l) => l.id === listPick) ? listPick : ALL
+  const currentList = lists.find((l) => l.id === view)
+  const pickList = (id: string) => {
+    setListPick(id)
+    try {
+      localStorage.setItem(LIST_KEY, id)
+    } catch {
+      /* ignore */
+    }
+  }
 
   useEffect(() => {
     try {
@@ -81,8 +118,10 @@ export function HomeView({ api, today }: Props) {
     () => sortGoals(api.store.goals, sort, todayKey, api.store.entries),
     [api.store.goals, api.store.entries, sort, todayKey],
   )
-  const active = useMemo(() => sorted.filter((g) => !g.archived), [sorted])
-  const archived = useMemo(() => sorted.filter((g) => g.archived), [sorted])
+  const inView = useMemo(() => sorted.filter((g) => view === ALL || g.listId === view), [sorted, view])
+  const active = useMemo(() => inView.filter((g) => !g.archived), [inView])
+  const archived = useMemo(() => inView.filter((g) => g.archived), [inView])
+  const activeCount = (listId: string) => sorted.filter((g) => !g.archived && (listId === ALL || g.listId === listId)).length
   const matching = useMemo(() => active.filter((g) => matchesQuery(g, query)), [active, query])
   const matchingArchived = useMemo(() => archived.filter((g) => matchesQuery(g, query)), [archived, query])
 
@@ -105,7 +144,31 @@ export function HomeView({ api, today }: Props) {
 
   return (
     <div className="space-y-8">
-      {active.length === 0 ? (
+      {lists.length > 0 && (
+        <ListTabs
+          lists={lists}
+          view={view}
+          count={activeCount}
+          onPick={pickList}
+          onNew={() => setNaming('')}
+          onRename={() => currentList && setNaming(currentList.id)}
+          onDelete={() => currentList && setDeletingList(currentList.id)}
+        />
+      )}
+
+      {active.length === 0 && currentList ? (
+        <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed px-6 py-12 text-center">
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold">Nothing in {currentList.name} yet</h2>
+            <p className="max-w-sm text-sm text-muted-foreground">
+              Add a goal here, or move an existing one in by editing it and choosing this list.
+            </p>
+          </div>
+          <Button onClick={openNew}>
+            <Plus /> Add a goal to {currentList.name}
+          </Button>
+        </div>
+      ) : active.length === 0 && archived.length === 0 ? (
         <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed px-6 py-16 text-center">
           <div className="flex size-12 items-center justify-center rounded-full bg-muted">
             <Target className="size-6 text-muted-foreground" />
@@ -116,9 +179,16 @@ export function HomeView({ api, today }: Props) {
               Add something you want to work towards. Tick it off or rate your effort each day, week or month.
             </p>
           </div>
-          <Button onClick={openNew}>
-            <Plus /> Add your first goal
-          </Button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button onClick={openNew}>
+              <Plus /> Add your first goal
+            </Button>
+            {lists.length === 0 && (
+              <Button variant="outline" onClick={() => setNaming('')}>
+                Make a list
+              </Button>
+            )}
+          </div>
         </div>
       ) : (
         <>
@@ -208,10 +278,16 @@ export function HomeView({ api, today }: Props) {
           ))}
 
           <div className="flex items-center justify-between px-2">
-            <Button variant="outline" onClick={openNew} className="max-sm:hidden">
-              <Plus /> New goal
-            </Button>
-            <span className="sm:hidden" />
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={openNew} className="max-sm:hidden">
+                <Plus /> New goal
+              </Button>
+              {lists.length === 0 && (
+                <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setNaming('')}>
+                  <Plus /> New list
+                </Button>
+              )}
+            </div>
             {archived.length > 0 && (
               <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setShowArchived((v) => !v)}>
                 {showArchived ? 'Hide' : 'Show'} archived ({archived.length})
@@ -236,8 +312,41 @@ export function HomeView({ api, today }: Props) {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         goal={editing}
+        lists={lists}
+        defaultListId={currentList?.id}
         onSubmit={(input) => (editing ? api.updateGoal(editing.id, input) : api.addGoal(input))}
       />
+
+      <ListNameDialog
+        list={naming === undefined ? undefined : (lists.find((l) => l.id === naming) ?? null)}
+        onClose={() => setNaming(undefined)}
+        onSave={(name) => {
+          if (naming) api.renameList(naming, name)
+          else pickList(api.addList(name))
+        }}
+      />
+
+      <AlertDialog open={!!deletingList} onOpenChange={(o) => !o && setDeletingList(undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the “{lists.find((l) => l.id === deletingList)?.name}” list?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Only the list goes. Its goals and their history are kept and move to All.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (deletingList) api.deleteList(deletingList)
+                setDeletingList(undefined)
+              }}
+            >
+              Delete list
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(undefined)}>
         <AlertDialogContent>
@@ -263,5 +372,145 @@ export function HomeView({ api, today }: Props) {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+function ListTabs({
+  lists,
+  view,
+  count,
+  onPick,
+  onNew,
+  onRename,
+  onDelete,
+}: {
+  lists: GoalList[]
+  view: string
+  count: (listId: string) => number
+  onPick: (id: string) => void
+  onNew: () => void
+  onRename: () => void
+  onDelete: () => void
+}) {
+  const tab = (id: string, name: string) => (
+    <button
+      key={id}
+      type="button"
+      role="tab"
+      aria-selected={view === id}
+      onClick={() => onPick(id)}
+      className={cn(
+        'shrink-0 rounded-full border px-3 py-1.5 text-sm whitespace-nowrap transition-colors',
+        view === id
+          ? 'border-foreground bg-foreground font-medium text-background'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+      )}
+    >
+      {name}
+      <span className={cn('ml-1.5 font-mono text-xs tabular-nums', view === id ? 'opacity-70' : 'opacity-60')}>
+        {count(id)}
+      </span>
+    </button>
+  )
+  return (
+    <div className="flex items-center gap-1">
+      <div role="tablist" aria-label="Goal lists" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none]">
+        {tab(ALL, 'All')}
+        {lists.map((l) => tab(l.id, l.name))}
+        <button
+          type="button"
+          onClick={onNew}
+          className="flex shrink-0 items-center gap-1 rounded-full border border-dashed px-3 py-1.5 text-sm whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <Plus className="size-3.5" /> List
+        </button>
+      </div>
+      {view !== ALL && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="List options" className="shrink-0 text-muted-foreground">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-44">
+            <DropdownMenuItem onSelect={onRename}>
+              <Pencil /> Rename list
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+              <Trash2 /> Delete list
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  )
+}
+
+/** `list`: undefined = closed, null = new list, otherwise the list to rename. */
+function ListNameDialog({
+  list,
+  onClose,
+  onSave,
+}: {
+  list: GoalList | null | undefined
+  onClose: () => void
+  onSave: (name: string) => void
+}) {
+  return (
+    <Dialog open={list !== undefined} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        {list !== undefined && (
+          <ListNameForm key={list?.id ?? 'new'} initial={list?.name ?? ''} isNew={!list} onClose={onClose} onSave={onSave} />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ListNameForm({
+  initial,
+  isNew,
+  onClose,
+  onSave,
+}: {
+  initial: string
+  isNew: boolean
+  onClose: () => void
+  onSave: (name: string) => void
+}) {
+  const [name, setName] = useState(initial)
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!name.trim()) return
+        onSave(name)
+        onClose()
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>{isNew ? 'New list' : 'Rename list'}</DialogTitle>
+        <DialogDescription>
+          {isNew ? 'Group goals together, e.g. Health, Work or Study. Each list gets its own tab.' : 'The goals in it stay as they are.'}
+        </DialogDescription>
+      </DialogHeader>
+      <Input
+        autoFocus
+        value={name}
+        maxLength={40}
+        placeholder="e.g. Health"
+        aria-label="List name"
+        onChange={(e) => setName(e.target.value)}
+      />
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!name.trim()}>
+          {isNew ? 'Create list' : 'Save'}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }

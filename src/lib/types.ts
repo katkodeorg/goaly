@@ -32,6 +32,14 @@ export interface Goal {
   color: ColorKey
   createdAt: string
   archived?: boolean
+  /** The list this goal belongs to, if any. */
+  listId?: string
+}
+
+/** A named group of goals, shown as a tab on the home screen. */
+export interface GoalList {
+  id: string
+  name: string
 }
 
 /** One logged day for one goal. `date` is YYYY-MM-DD in local time. */
@@ -93,6 +101,7 @@ export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
 export interface Store {
   version: 2
   goals: Goal[]
+  lists: GoalList[]
   entries: Entry[]
   exercises: Exercise[]
   workouts: WorkoutLog[]
@@ -101,7 +110,7 @@ export interface Store {
   dayPlans: Record<string, string[]>
 }
 
-export const EMPTY_STORE: Store = { version: 2, goals: [], entries: [], exercises: [], workouts: [], plans: [], dayPlans: {} }
+export const EMPTY_STORE: Store = { version: 2, goals: [], lists: [], entries: [], exercises: [], workouts: [], plans: [], dayPlans: {} }
 
 export const CADENCE_LABEL: Record<Cadence, string> = {
   daily: 'Daily',

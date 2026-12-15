@@ -12,24 +12,36 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { GoalInput } from '@/hooks/useStore'
-import { CADENCE_LABEL, COLORS, COLOR_KEYS, type Cadence, type ColorKey, type Goal, type GoalKind } from '@/lib/types'
+import { CADENCE_LABEL, COLORS, COLOR_KEYS, type Cadence, type ColorKey, type Goal, type GoalKind, type GoalList } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   goal?: Goal
+  lists: GoalList[]
+  /** List a new goal starts in, e.g. the one being viewed. */
+  defaultListId?: string
   onSubmit: (input: GoalInput) => void
 }
 
+const NO_LIST = 'none'
+
 const DEFAULTS: GoalInput = { title: '', cadence: 'daily', kind: 'check', color: 'teal' }
 
-export function GoalDialog({ open, onOpenChange, goal, onSubmit }: Props) {
+export function GoalDialog({ open, onOpenChange, goal, lists, defaultListId, onSubmit }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         {/* Keyed so the form state resets whenever a different goal (or a new one) is opened. */}
-        <GoalForm key={goal?.id ?? 'new'} goal={goal} onSubmit={onSubmit} onClose={() => onOpenChange(false)} />
+        <GoalForm
+          key={goal?.id ?? `new:${defaultListId ?? ''}`}
+          goal={goal}
+          lists={lists}
+          defaultListId={defaultListId}
+          onSubmit={onSubmit}
+          onClose={() => onOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -37,15 +49,21 @@ export function GoalDialog({ open, onOpenChange, goal, onSubmit }: Props) {
 
 function GoalForm({
   goal,
+  lists,
+  defaultListId,
   onSubmit,
   onClose,
 }: {
   goal?: Goal
+  lists: GoalList[]
+  defaultListId?: string
   onSubmit: (input: GoalInput) => void
   onClose: () => void
 }) {
   const [form, setForm] = useState<GoalInput>(() =>
-    goal ? { title: goal.title, cadence: goal.cadence, kind: goal.kind, color: goal.color } : DEFAULTS,
+    goal
+      ? { title: goal.title, cadence: goal.cadence, kind: goal.kind, color: goal.color, listId: goal.listId }
+      : { ...DEFAULTS, listId: defaultListId },
   )
 
   const valid = form.title.trim().length > 0
@@ -109,6 +127,28 @@ function GoalForm({
           </Select>
         </div>
       </div>
+
+      {lists.length > 0 && (
+        <div className="space-y-2">
+          <Label>List</Label>
+          <Select
+            value={form.listId ?? NO_LIST}
+            onValueChange={(v) => setForm({ ...form, listId: v === NO_LIST ? undefined : v })}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_LIST}>No list</SelectItem>
+              {lists.map((l) => (
+                <SelectItem key={l.id} value={l.id}>
+                  {l.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label>Colour</Label>

@@ -7,6 +7,7 @@ import {
   type Exercise,
   type ExerciseType,
   type Goal,
+  type GoalList,
   type GoalKind,
   type Plan,
   type Store,
@@ -17,12 +18,15 @@ import { draftLog } from '@/lib/workouts'
 /** An exercise to put in a plan: an existing one by id, or a library/new one by name (created if missing). */
 export type PlanItem = { id: string; name: string; type: ExerciseType }
 
-export type GoalInput = { title: string; cadence: Cadence; kind: GoalKind; color: ColorKey }
+export type GoalInput = { title: string; cadence: Cadence; kind: GoalKind; color: ColorKey; listId?: string }
 
 type Action =
   | { type: 'addGoal'; input: GoalInput }
   | { type: 'updateGoal'; id: string; input: Partial<GoalInput> & { archived?: boolean } }
   | { type: 'deleteGoal'; id: string }
+  | { type: 'addList'; list: GoalList }
+  | { type: 'renameList'; id: string; name: string }
+  | { type: 'deleteList'; id: string }
   | { type: 'setEntry'; goalId: string; date: string; value: number | null }
   | { type: 'clearEntries'; goalId: string; dates: string[] }
   | { type: 'addExercise'; exercise: Exercise }
@@ -62,6 +66,21 @@ function reducer(state: Store, action: Action): Store {
         ...state,
         goals: state.goals.filter((g) => g.id !== action.id),
         entries: state.entries.filter((e) => e.goalId !== action.id),
+      }
+    case 'addList':
+      return { ...state, lists: [...state.lists, action.list] }
+    case 'renameList':
+      return { ...state, lists: state.lists.map((l) => (l.id === action.id ? { ...l, name: action.name } : l)) }
+    case 'deleteList':
+      // The goals stay; they just no longer belong to a list.
+      return {
+        ...state,
+        lists: state.lists.filter((l) => l.id !== action.id),
+        goals: state.goals.map((g) => {
+          if (g.listId !== action.id) return g
+          const { listId: _, ...rest } = g
+          return rest
+        }),
       }
     case 'setEntry': {
       const rest = state.entries.filter((e) => !(e.goalId === action.goalId && e.date === action.date))
@@ -308,6 +327,14 @@ export function useStore() {
       updateLog: (id: string, patch: Partial<Omit<WorkoutLog, 'id' | 'exerciseId' | 'date'>>) =>
         dispatch({ type: 'updateLog', id, patch }),
       removeLog: (id: string) => dispatch({ type: 'removeLog', id }),
+      /** Creates a goal list and returns its id. */
+      addList: (name: string) => {
+        const list: GoalList = { id: newId(), name: name.trim().slice(0, 40) }
+        dispatch({ type: 'addList', list })
+        return list.id
+      },
+      renameList: (id: string, name: string) => dispatch({ type: 'renameList', id, name: name.trim().slice(0, 40) }),
+      deleteList: (id: string) => dispatch({ type: 'deleteList', id }),
       addGoal: (input: GoalInput) => dispatch({ type: 'addGoal', input }),
       updateGoal: (id: string, input: Partial<GoalInput> & { archived?: boolean }) =>
         dispatch({ type: 'updateGoal', id, input }),

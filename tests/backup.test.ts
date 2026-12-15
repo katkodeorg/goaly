@@ -166,3 +166,24 @@ test('per-set weights parse, pad to the set count, and drive volume and PRs', as
   assert.equal(formatLog(log, 'weight'), '135×10, 125×8, 135×6 lb')
   assert.equal(bestWeightBefore(store.workouts, 'b', '2026-11-07'), 135)
 })
+
+test('goal lists are validated and goals keep only known list ids', () => {
+  const goal = (id: string, listId?: string) => ({ id, title: id, cadence: 'daily', kind: 'check', color: 'teal', listId })
+  const store = parseBackup(
+    JSON.stringify({
+      version: 2,
+      goals: [goal('a', 'health'), goal('b', 'missing'), goal('c')],
+      entries: [],
+      lists: [{ id: 'health', name: ' Health ' }, { id: 'health', name: 'Dup' }, { id: 'x', name: '' }, 'junk'],
+    }),
+  )
+  assert.deepEqual(store.lists, [{ id: 'health', name: 'Health' }])
+  assert.deepEqual(
+    store.goals.map((g) => g.listId),
+    ['health', undefined, undefined],
+  )
+  assert.deepEqual(parseBackup(serializeBackup(store)), store)
+
+  const merged = mergeStores(store, { ...store, lists: [{ id: 'work', name: 'Work' }] })
+  assert.deepEqual(merged.lists.map((l) => l.name), ['Health', 'Work'])
+})

@@ -7,6 +7,7 @@ Live: https://katkodeorg.github.io/goaly/
 ## Features
 
 - **Daily, weekly and monthly goals.** Each section resets with its period: a weekly goal marked on Tuesday stays done until the week ends, then clears.
+- **Goal lists.** Group goals into named lists like Health, Work or Study. Each list is a tab on the home screen, and the app remembers the one you were on. Deleting a list keeps its goals.
 - **Tick or effort.** Log a goal as done/not done, or as an effort level from 1 to 10.
 - **Calendar.** Coloured dots per goal on every day, or filter to one goal for a heatmap. Click any past day to log something you forgot.
 - **Workouts.** Log exercises per day. Weights get a lb slider, prefilled from last time, and each set is a row of rep numbers: tap 10, 8, 8 and three sets are logged. For drop sets, switch on "Change weight per set" to give each set its own weight; lowering one set lowers the sets after it. Bodyweight exercises use reps only, cardio uses minutes and miles sliders. Shows last session, flags new weight PRs, and repeats a past workout in one tap.
@@ -38,6 +39,7 @@ GitHub Pages serves the `docs/` folder on `main`. Run `npm run build`, commit th
 ```json
 {
   "version": 2,
+  "lists": [{ "id": "…", "name": "Health" }],
   "goals": [{ "id": "…", "title": "Go to the gym", "cadence": "daily", "kind": "check", "color": "teal", "createdAt": "…" }],
   "entries": [{ "goalId": "…", "date": "2026-10-19", "value": 1 }],
   "exercises": [{ "id": "…", "name": "Bench press", "type": "weight", "createdAt": "…" }],

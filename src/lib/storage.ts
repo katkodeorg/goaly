@@ -4,6 +4,7 @@ import {
   type Entry,
   type Exercise,
   type Goal,
+  type GoalList,
   type Plan,
   type Store,
   type WorkoutLog,
@@ -34,9 +35,22 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null
 }
 
-function parseGoal(v: unknown): Goal {
+function parseLists(v: unknown): GoalList[] {
+  if (!Array.isArray(v)) return []
+  const seen = new Set<string>()
+  const out: GoalList[] = []
+  for (const l of v) {
+    if (!isRecord(l) || typeof l.id !== 'string' || !l.id || seen.has(l.id)) continue
+    if (typeof l.name !== 'string' || !l.name.trim()) continue
+    seen.add(l.id)
+    out.push({ id: l.id, name: l.name.trim().slice(0, 40) })
+  }
+  return out
+}
+
+function parseGoal(v: unknown, listIds: Set<string>): Goal {
   if (!isRecord(v)) throw new Error('Goal is not an object')
-  const { id, title, cadence, kind, color, createdAt, archived } = v
+  const { id, title, cadence, kind, color, createdAt, archived, listId } = v
   if (typeof id !== 'string' || !id) throw new Error('Goal is missing an id')
   if (typeof title !== 'string') throw new Error(`Goal ${id} has no title`)
   if (typeof cadence !== 'string' || !CADENCES.has(cadence))
@@ -51,6 +65,7 @@ function parseGoal(v: unknown): Goal {
     color: typeof color === 'string' && COLORS.has(color) ? (color as Goal['color']) : 'slate',
     createdAt: typeof createdAt === 'string' ? createdAt : new Date().toISOString(),
     ...(archived ? { archived: true } : {}),
+    ...(typeof listId === 'string' && listIds.has(listId) ? { listId } : {}),
   }
 }
 
@@ -127,7 +142,9 @@ export function parseBackup(raw: string): Store {
   if (!Array.isArray(data.goals) || !Array.isArray(data.entries))
     throw new Error('Backup must contain "goals" and "entries" arrays')
 
-  const goals = data.goals.map(parseGoal)
+  const lists = parseLists(data.lists)
+  const listIds = new Set(lists.map((l) => l.id))
+  const goals = data.goals.map((g) => parseGoal(g, listIds))
   const ids = new Set(goals.map((g) => g.id))
   if (ids.size !== goals.length) throw new Error('Backup contains duplicate goal ids')
 
@@ -157,7 +174,7 @@ export function parseBackup(raw: string): Store {
     workouts.push(parsed)
   }
   const plans = parsePlans(data, exerciseIds)
-  return { version: 2, goals, entries, exercises, workouts, plans, dayPlans: parseDayPlans(data.dayPlans, new Set(plans.map((p) => p.id))) }
+  return { version: 2, goals, lists, entries, exercises, workouts, plans, dayPlans: parseDayPlans(data.dayPlans, new Set(plans.map((p) => p.id))) }
 }
 
 function parseDayPlans(v: unknown, planIds: Set<string>): Record<string, string[]> {
@@ -238,6 +255,8 @@ export function downloadBackup(store: Store, dateKey: string): void {
 
 /** Merge `incoming` into `current`: incoming goals/entries win on conflict. */
 export function mergeStores(current: Store, incoming: Store): Store {
+  const lists = new Map(current.lists.map((l) => [l.id, l]))
+  for (const l of incoming.lists) lists.set(l.id, l)
   const goals = new Map(current.goals.map((g) => [g.id, g]))
   for (const g of incoming.goals) goals.set(g.id, g)
   const entries = new Map(current.entries.map((e) => [`${e.goalId}:${e.date}`, e]))
@@ -253,6 +272,7 @@ export function mergeStores(current: Store, incoming: Store): Store {
   return {
     version: 2,
     goals: [...goals.values()],
+    lists: [...lists.values()],
     entries: [...entries.values()],
     exercises: [...exercises.values()],
     workouts: [...workouts.values()],
