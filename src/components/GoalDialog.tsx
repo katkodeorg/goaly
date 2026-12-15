@@ -27,7 +27,7 @@ interface Props {
 
 const NO_LIST = 'none'
 
-const DEFAULTS: GoalInput = { title: '', cadence: 'daily', kind: 'check', color: 'teal' }
+const DEFAULTS: GoalInput = { title: '', cadence: 'daily', kind: 'effort', color: 'teal' }
 
 export function GoalDialog({ open, onOpenChange, goal, lists, defaultListId, onSubmit }: Props) {
   return (
